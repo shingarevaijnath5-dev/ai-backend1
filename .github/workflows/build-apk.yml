@@ -1,0 +1,70 @@
+name: Build Orbit Snap APK
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Extract app project
+        shell: bash
+        run: |
+          set -euo pipefail
+          ZIP="$(find . -maxdepth 2 -type f -iname 'orbit_snap_android_project.zip' | head -n 1)"
+          if [ -z "$ZIP" ]; then
+            echo "Could not find orbit_snap_android_project.zip"
+            exit 1
+          fi
+          mkdir -p app-src
+          unzip -q "$ZIP" -d app-src
+          test -f app-src/package.json
+          test -f app-src/capacitor.config.json
+          test -f app-src/www/index.html
+          echo "Project extracted successfully."
+          if [ -f app-src/README_BUILD_APK.md ]; then
+            cat app-src/README_BUILD_APK.md
+          fi
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: app-src/package.json
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install dependencies and generate Android project
+        working-directory: app-src
+        run: |
+          npm install --no-audit --no-fund
+          npx cap add android
+          npx cap sync android
+
+      - name: Build debug APK
+        working-directory: app-src/android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --stacktrace
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: orbit-snap-debug-apk
+          path: app-src/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
