@@ -1,0 +1,50 @@
+name: Inspect Android project
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Extract and inspect uploaded project
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/project-inspection
+          ZIP="$(find . -maxdepth 2 -type f -iname '*.zip' | head -n 1)"
+          if [ -z "$ZIP" ]; then
+            echo "ERROR: No ZIP archive found in repository." | tee /tmp/project-inspection/report.txt
+            exit 0
+          fi
+          echo "Archive: $ZIP" | tee /tmp/project-inspection/report.txt
+          echo "Archive size:" >> /tmp/project-inspection/report.txt
+          du -h "$ZIP" >> /tmp/project-inspection/report.txt
+          mkdir -p /tmp/project-inspection/extracted
+          unzip -q "$ZIP" -d /tmp/project-inspection/extracted
+          echo "" >> /tmp/project-inspection/report.txt
+          echo "Top-level extracted files:" >> /tmp/project-inspection/report.txt
+          find /tmp/project-inspection/extracted -maxdepth 3 -type f | sed 's#^/tmp/project-inspection/extracted/##' | head -n 250 >> /tmp/project-inspection/report.txt
+          echo "" >> /tmp/project-inspection/report.txt
+          echo "Build markers:" >> /tmp/project-inspection/report.txt
+          find /tmp/project-inspection/extracted -type f \( -name gradlew -o -name settings.gradle -o -name settings.gradle.kts -o -name build.gradle -o -name build.gradle.kts -o -name package.json -o -name capacitor.config.ts -o -name capacitor.config.json -o -name index.html \) | sed 's#^/tmp/project-inspection/extracted/##' >> /tmp/project-inspection/report.txt
+          for f in $(find /tmp/project-inspection/extracted -type f \( -name package.json -o -name settings.gradle -o -name settings.gradle.kts -o -name build.gradle -o -name build.gradle.kts -o -name capacitor.config.json \) | head -n 10); do
+            echo "" >> /tmp/project-inspection/report.txt
+            echo "===== $f =====" >> /tmp/project-inspection/report.txt
+            sed -n '1,220p' "$f" >> /tmp/project-inspection/report.txt
+          done
+          cat /tmp/project-inspection/report.txt
+
+      - name: Save inspection report
+        uses: actions/upload-artifact@v4
+        with:
+          name: project-inspection
+          path: /tmp/project-inspection/report.txt
+          if-no-files-found: error
